@@ -13,6 +13,7 @@ Equip it in Linkshell 1 or 2 and talk with /l or /l2, as on any linkshell. Unequ
   /altona ignore Name   hide a player's lines; /altona unignore Name shows them again; /altona ignore lists them
   /altona log on|off    shell lines in your chat log (default on)
   /altona joins on|off  "has joined / has left" lines in your chat log (default off)
+  /altona status        what is connected and what happened last (for bug reports)
 Moderators: /altona say /mute Name [minutes], /unmute, /kick, /ban, /unban. /altona say /login CODE once.
 
 Nothing that arrives from the shell is ever run as a command. Your choices and your private key are in
@@ -23,7 +24,7 @@ Changed: own pearl, own chat server with join codes, own connection instead of t
 ]]
 addon.name    = 'altonashell';
 addon.author  = '35Mill_, from Stinkshell by XI: Forever Offline';
-addon.version = '0.3.1';
+addon.version = '0.3.2';
 addon.desc    = 'The linkshell of the Kingdom of Altonis, across every world.';
 addon.link    = 'https://github.com/35MillInteractive/altonashell';
 
@@ -45,11 +46,17 @@ do local ok, mod = pcall(require, 'imgui'); if ok then imgui = mod; end end
 local S = {
     open = { false }, input = { '' }, code = { '' }, lines = {}, slots = {}, echoes = {}, ignore = {},
     settings = { log = true, joins = false, share = true }, scroll = false, lastTick = -1000, page = 'chat', infoAt = 0,
+    events = {}, attempts = 0,
 };
 local link;
 local function now() return os.clock(); end
 local function c1(n, text) return '\30' .. string.char(n) .. text .. '\30\01'; end
 local function tell(text) print(c1(GOLD_CODE, '[' .. NAME .. ']') .. ' ' .. c1(TEXT_CODE, text)); end
+-- The last things that happened, for /altona status
+local function note(text)
+    table.insert(S.events, { at = now(), text = text });
+    if #S.events > 8 then table.remove(S.events, 1); end
+end
 local function dir() return AshitaCore:GetInstallPath() .. '/config/addons/altonashell/'; end
 
 local function myName()
@@ -118,16 +125,20 @@ local function saveSettings()
 end
 
 -- ---------------------------------------------------------------- the pearl
--- The server confirms the world's own group id. The item itself is checked again for every line.
-local function worn(index)
-    if not index or index < 1 or index > 80 then return false; end
-    local item = AshitaCore:GetMemoryManager():GetInventory():GetContainerItem(0, index);
-    if not item or item.Id ~= 515 or item.Flags ~= 0x13 then return false; end
+-- The server says which bag slot each linkshell slot wears (at login, after a zone and with every change) and the world's own
+-- group id. The item in that bag slot is checked again for every line. S.home: the slot this character wears the pearl in, as
+-- last confirmed. It outlives a zone, so that a line typed before the world has answered is held back and not said elsewhere.
+-- true = our pearl, false = no pearl there (or not readable yet), 'other' = another linkshell's pearl
+local function look(at)                                 -- at = { bag, place in it }: a pearl can be worn from a satchel, sack or case too
+    if not at or at[1] < 0 or at[1] > 17 or at[2] < 1 or at[2] > 80 then return false; end
+    local item = AshitaCore:GetMemoryManager():GetInventory():GetContainerItem(at[1], at[2]);
+    if not item or item.Id ~= 515 then return false; end
     local extra = item.Extra;
-    if type(extra) ~= 'string' or extra:sub(5, 4 + #MARK) ~= MARK then return false; end
+    if type(extra) ~= 'string' then return false; end
     local a, b, c, d = extra:byte(1, 4);
-    return a + b * 256 + c * 65536 + d * 16777216 == S.group;
+    return extra:sub(5, 4 + #MARK) == MARK and a + b * 256 + c * 65536 + d * 16777216 == S.group or 'other';
 end
+local function worn(at) return look(at) == true; end
 local function equipped()
     if not S.group or S.group == 0 or not S.name or S.zoning or S.name ~= myName() then return nil; end
     local ok1, one = pcall(worn, S.slots[1]);
@@ -137,6 +148,10 @@ local function equipped()
 end
 local function needPearl()
     if equipped() then return true; end
+    if S.home then
+        tell('Reconnecting: this world has not confirmed your pearl yet. /altona pearl asks again now.');
+        return false;
+    end
     tell('Equip the pearl white ' .. NAME .. ' pearl in Linkshell 1 or 2 first. /altona pearl gets you one.');
     return false;
 end
@@ -172,6 +187,7 @@ end
 local on = {};
 function on.system(text) addLine({ kind = 'system', screen = '', text = text }); tell(text); end
 function on.joined(screen)
+    note('connected');
     tell('Connected in Linkshell ' .. tostring(S.active) .. (screen ~= S.name and ('. Your name here is ' .. screen .. '.') or '.'));
 end
 function on.lines(lines)
@@ -315,9 +331,11 @@ end
 local function resetSlots()
     leave();
     S.slots, S.group, S.name, S.readyAt, S.pending, S.attempts = {}, nil, nil, nil, nil, 0;
+    S.downAt, S.warned = nil, nil;
 end
 -- Forever's private add-on channel: runs a server command without a chat line
 local function request(action)
+    note('asked the world (' .. action .. ')');
     local text = '!altonashell ' .. action;
     local size = math.ceil((8 + #text + 1) / 4) * 4;
     local bytes = { 0xF0, 1 + size / 2, 0, 0, 1, 0, 0, 0 };
@@ -331,21 +349,33 @@ ashita.events.register('packet_in', 'altonashell_packet_in', function (e)
     local data = e.data;
     if e.id == 0x00B or e.id == 0x00A then              -- leaving a zone, entering one
         resetSlots();
-        S.zoning = e.id == 0x00B;
-        if S.zoning and data:byte(5) ~= 2 then S.login = nil; end
+        S.zoning, S.zoneAt = e.id == 0x00B, now();
+        if S.zoning and data:byte(5) ~= 2 then S.login, S.home = nil, nil; end
+        note(S.zoning and 'left a zone' or 'entered a zone');
     elseif e.id == 0x0E0 then                           -- which bag slot each linkshell slot wears
         local slot, index, bag = data:byte(5, 7);
         if slot == 1 or slot == 2 then
             if slot == S.pending then S.pending = nil; end
-            S.slots[slot] = bag == 0 and index or nil;
+            S.slots[slot] = index ~= 0 and { bag, index } or nil;
+            if slot == S.home and index == 0 then     -- taken off, or a hiccup: ask before believing it
+                note('the world took the pearl off slot ' .. slot);
+                S.readyAt, S.attempts = now() + 1, 0;
+            end
         end
     elseif e.id == 0x017 and data:byte(5) == 6 then     -- the server module's answer
-        local slot, index, id = (data:sub(24):match('^[^%z]*')):match('^altonaslot:([012])|(%d+)|(%d+)$');
+        local slot, index, id, bag = (data:sub(24):match('^[^%z]*')):match('^altonaslot:([012])|(%d+)|(%d+)|?(%d*)$');
         if not slot then return; end
         e.blocked = true;
         if not S.name or data:sub(9, 23):match('^[^%z]*') ~= S.name or S.zoning then return; end
         S.login, S.readyAt, S.attempts, S.group, S.slots = S.name, nil, 0, tonumber(id), {};
-        if slot ~= '0' and tonumber(slot) ~= S.pending then S.slots[tonumber(slot)] = tonumber(index); end
+        note(('the world answered: slot %s, bag %s'):format(slot, bag ~= '' and bag or '0'));
+        if slot ~= '0' and tonumber(slot) ~= S.pending then
+            S.slots[tonumber(slot)] = { tonumber(bag) or 0, tonumber(index) };
+            S.home = S.group ~= 0 and tonumber(slot) or nil;
+        elseif slot == '0' and S.home then
+            S.home = nil;
+            tell('Your ' .. NAME .. ' pearl is no longer equipped, so you have left the shell. Equip it again to come back.');
+        end
     end
 end);
 
@@ -358,19 +388,28 @@ ashita.events.register('packet_out', 'altonashell_packet_out', function (e)
             S.pending, S.checkAt = target, now() + 3;
             leave();
         end
-        if target == 1 or target == 2 then S.slots[target] = nil; else S.slots = {}; end
+        if target == S.home then S.home = nil; end
+        if target == 1 or target == 2 then S.slots[target] = nil; else S.slots, S.readyAt, S.attempts = {}, now() + 1, 0; end
         return;
     end
     if e.injected or e.id ~= 0x0B5 then return; end
     local kind = e.data:byte(5);
     local slot = kind == 5 and 1 or kind == 27 and 2;
-    if not slot or slot ~= equipped() then return; end
+    if not slot then return; end
+    local ready = slot == equipped();
+    if not ready then
+        local ok, there = pcall(look, S.slots[slot]);
+        if slot ~= S.home or ok and there == 'other' then return; end
+    end
     local data = e.data_modified or e.data;
     if type(data) ~= 'string' or data:byte(5) ~= kind then return; end
     local line = data:sub(7, 134):match('^[^%z]*');
     if line:match('^%s*[!#]') then return; end          -- a server command, not talk
     e.blocked = true;
-    say(line, true);
+    if ready then return say(line, true); end
+    -- Our pearl, but not confirmed yet. Without this the line would go to this world's own empty linkshell and look sent.
+    tell('Your line was not sent: still reconnecting. Try again in a moment, or type /altona pearl.');
+    S.readyAt = S.readyAt or now();
 end);
 
 ashita.events.register('load', 'altonashell_load', function ()
@@ -388,34 +427,49 @@ end);
 ashita.events.register('unload', 'altonashell_unload', function () leave(); end);
 
 ashita.events.register('d3d_present', 'altonashell_present', function ()
-    if not link or S.zoning then return; end
+    if not link then return; end
     local t = now();
+    if S.zoning then                                    -- a missed "entered a zone" must not keep us quiet for good
+        if t - S.zoneAt < 20 or not myName() then return; end
+        S.zoning = false;
+        note('zone ended without a sign');
+    end
     if t - S.lastTick >= 0.25 then
         S.lastTick = t;
         local name = myName();
         if name ~= S.name then
             if S.name then resetSlots(); end
-            S.name, S.readyAt, S.attempts = name, t + 2, 0;
+            S.name, S.readyAt, S.attempts = name, t + 2.6, 0;
+            if name and S.login and S.login ~= name then S.home = nil; end
         end
         if S.pending and t >= S.checkAt then            -- the change was refused: ask what I really wear
             S.pending, S.readyAt, S.attempts = nil, t, 0;
         end
         if name and S.readyAt and t >= S.readyAt then
-            if S.attempts < 3 then
-                S.attempts, S.readyAt = S.attempts + 1, t + 5;
-                request(S.login == name and 'sync' or 'login');
-            else
-                S.readyAt = nil;                        -- not an Altonis world: stay quiet
-            end
+            -- The world throws away an add-on's request within 0.2 s of another add-on's, and Stinkshell asks after 2, 7 and 12 s:
+            -- so not at those times. A world that has answered before gets asked until it does. One that never has may not be an
+            -- Altonis world: three tries, then once a minute.
+            S.attempts = S.attempts + 1;
+            S.readyAt = t + (S.attempts < 3 and 3 or S.login == name and 9.3 or 60);
+            request(S.login == name and 'sync' or 'login');
         end
         local slot = equipped();
         if slot then
-            S.active = slot;
+            S.active, S.home, S.downAt, S.warned = slot, slot, nil, nil;
             if t >= S.infoAt or link.state == 'off' then S.infoAt = t + 2; link.info(myInfo()); end
             link.start(name, t);
             link.tick(t);
-        elseif S.active then
+        elseif S.active then                            -- not a zone and not taken off by the player
+            note('lost the pearl in slot ' .. S.active);
             leave();
+            S.readyAt, S.attempts = S.readyAt or t, 0;
+        end
+        if S.home and name and not slot then
+            S.downAt = S.downAt or t;
+            if t - S.downAt >= 20 and not S.warned then
+                S.warned = true;
+                tell('Not connected: this world has not confirmed your pearl yet. Still trying. Lines you type there are not sent.');
+            end
         end
     end
     if S.active then render(S.active); end
@@ -431,6 +485,13 @@ function COMMANDS.say(rest) if needPearl() then say(rest); end end
 function COMMANDS.who() if needPearl() then say('/who'); end end
 function COMMANDS.members() if needPearl() then S.open[1], S.page = true, 'members'; end end
 function COMMANDS.pearl() if myName() then request('pearl'); else tell('Log in to a character first.'); end end
+function COMMANDS.status()
+    local t, slot = now(), equipped();
+    tell(('%s %s. Pearl: %s. Chat server: %s.'):format(NAME, addon.version,
+        slot and 'Linkshell ' .. slot or S.home and 'waiting for this world, Linkshell ' .. S.home or 'not equipped',
+        ({ on = 'connected', code = 'needs a join code', hello = 'connecting', retry = 'trying again', off = 'off', banned = 'banned' })[link.state] or link.state));
+    for _, e in ipairs(S.events) do tell(('  %d s ago: %s'):format(t - e.at, e.text)); end
+end
 function COMMANDS.ignore(rest)
     local name = rest:match('^<?(%w+)>?$');
     if not name then
@@ -470,6 +531,6 @@ ashita.events.register('command', 'altonashell_command', function (e)
     elseif COMMANDS[sub:lower()] then
         COMMANDS[sub:lower()](more);
     else
-        tell('Commands: /altona, join CODE, say TEXT, who, members, share on|off, pearl, ignore Name, unignore Name, log on|off, joins on|off');
+        tell('Commands: /altona, join CODE, say TEXT, who, members, share on|off, pearl, ignore Name, unignore Name, log on|off, joins on|off, status');
     end
 end);

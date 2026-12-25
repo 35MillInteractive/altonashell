@@ -7,6 +7,7 @@ return function (net, url, key, on)
     local name, code, cursor, epoch, retryAt, wait = nil, nil, 0, nil, 0, 2;
     local said, turn, waiting = {}, 0, {};           -- turn: answers from before a leave or rejoin are thrown away
     local told = nil;
+    local heard = 0;                                 -- when the chat server last answered
     local info, sent, rv = nil, nil, 0;              -- my job, level, race... (nil = hidden), and the list's version
     local function key8(t) return t and table.concat(t, ',') or ''; end
 
@@ -23,7 +24,7 @@ return function (net, url, key, on)
         if told ~= text then told = text; on.system(text); end
     end
     local function hello()
-        L.state = 'hello';
+        L.state, heard = 'hello', L.now;
         sent, rv = key8(info), 0;
         if not send(1, 'hello', { code = code, info = info }) then L.state, retryAt = 'retry', L.now + wait; end
     end
@@ -117,7 +118,15 @@ return function (net, url, key, on)
             if not tag then break; end
             local job = waiting[tag];
             waiting[tag] = nil;
+            if job then heard = now; end
             if job and name then answer(job, status, text); end
+        end
+        -- Every question ends within 40 s, answered or not. If nothing has for much longer, the connection is stuck: start it again.
+        if name and (L.state == 'on' or L.state == 'hello') and now - heard > 90 then
+            net.close();
+            waiting = {};
+            net.open(url, key);
+            lost('AltonaShell stopped answering. Trying again...');
         end
         if name and L.state == 'retry' and now >= retryAt then hello(); end
     end

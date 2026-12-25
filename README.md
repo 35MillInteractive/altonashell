@@ -13,7 +13,7 @@ For [XI: Forever Offline](https://github.com/35MillInteractive/xi-forever-offlin
 1. Close the game and stop the server.
 2. In Forever, open **Mods**, choose **Add from GitHub** and enter `35MillInteractive/altonashell`.
 3. Press **PLAY** and log in with a free bag slot. A white AltonaShell linkpearl arrives in your bag.
-4. Equip it in Linkshell 1 or 2.
+4. Equip it in Linkshell 1 or 2. It works from any bag you can carry with you.
 5. Type `/altona join` followed by your code. That's it. Talk with `/l` or `/l2`.
 
 Updates come through **Mods → Check for mod updates**.
@@ -28,7 +28,8 @@ Updates come through **Mods → Check for mod updates**.
 | `/altona ignore Name` | Hides someone's lines. `/altona unignore Name` shows them again |
 | `/altona joins on` | Shows when people join and leave |
 | `/altona log off` | Keeps AltonaShell out of your chat log. The window still shows it |
-| `/altona pearl` | Asks for a new pearl if you lost yours |
+| `/altona pearl` | Asks for a new pearl if you lost yours, and reconnects you |
+| `/altona status` | What is connected and what happened last. Handy for bug reports |
 
 Your other linkshell works as always. Take the pearl off to leave.
 
