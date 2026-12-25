@@ -1,0 +1,19 @@
+{
+  "id": "altonashell",
+  "name": "AltonaShell",
+  "version": "0.3.1",
+  "author": "35Mill_",
+  "description": "The Altonis linkshell across every world, worn in Linkshell 1 or 2. You need a join code from the Altonis Discord.",
+  "supports": [
+    "v0.5.7"
+  ],
+  "modules": [
+    "altonashell"
+  ],
+  "install": "install.py",
+  "database": true,
+  "update": {
+    "github": "35MillInteractive/altonashell",
+    "asset": "altonashell-*.zip"
+  }
+}
