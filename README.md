@@ -4,7 +4,7 @@ One linkshell for Kingdom of Altonis players, whatever world they play in. You w
 
 **Mods → Add from GitHub → `35MillInteractive/altonashell`**
 
-For [XI: Forever Offline](https://github.com/35MillInteractive/xi-forever-offline/releases) v0.5.7 on Windows. This is an early version.
+For [XI: Forever Offline](https://github.com/35MillInteractive/xi-forever-offline/releases) v0.5.7 or v0.5.9 on Windows. This is an early version.
 
 **You need a join code.** Ask for one in the Altonis Discord. A personal code works once, and you only enter it once.
 

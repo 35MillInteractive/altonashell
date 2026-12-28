@@ -56,7 +56,7 @@ def install(ctx):
     addon = Path(ctx.ashita_dir) / "addons" / "altonashell"
     module = Path(ctx.server_dir) / "modules" / "altonashell" / "altonashell.lua"
     if not (Path(ctx.server_dir) / "modules/custom/late/stinkshell.lua").is_file():
-        ctx.fail("This Forever has no linkshell pearls for add-ons yet. AltonaShell needs v0.5.7.")
+        ctx.fail("This Forever has no linkshell pearls for add-ons yet. AltonaShell needs v0.5.7 or v0.5.9.")
     for name in FILES:
         ctx.install_file("addon/" + name, str(addon / name))
     ctx.install_file("server/altonashell.lua", str(module))
