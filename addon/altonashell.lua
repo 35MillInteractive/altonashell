@@ -8,6 +8,7 @@ Equip it in Linkshell 1 or 2 and talk with /l or /l2, as on any linkshell. Unequ
   /altona say TEXT      say something (the same as /l or /l2)
   /altona who           who is on
   /altona members       the member list: job, level, race, nation, rank and zone
+  /altona menu on|off   everyone on the shell in the game's own Linkshell menu too (default on)
   /altona share on|off  show those details of yours to the others (default on; off = only your name)
   /altona pearl         ask for a replacement pearl
   /altona ignore Name   hide a player's lines; /altona unignore Name shows them again; /altona ignore lists them
@@ -24,7 +25,7 @@ Changed: own pearl, own chat server with join codes, own connection instead of t
 ]]
 addon.name    = 'altonashell';
 addon.author  = '35Mill_, from Stinkshell by XI: Forever Offline';
-addon.version = '0.3.4';
+addon.version = '0.4.0';
 addon.desc    = 'The linkshell of the Kingdom of Altonis, across every world.';
 addon.link    = 'https://github.com/35MillInteractive/altonashell';
 
@@ -45,10 +46,10 @@ do local ok, mod = pcall(require, 'imgui'); if ok then imgui = mod; end end
 
 local S = {
     open = { false }, input = { '' }, code = { '' }, lines = {}, slots = {}, echoes = {}, ignore = {},
-    settings = { log = true, joins = false, share = true }, scroll = false, lastTick = -1000, page = 'chat', infoAt = 0,
+    settings = { log = true, joins = false, share = true, menu = true }, scroll = false, lastTick = -1000, page = 'chat', infoAt = 0, menuAt = 0,
     events = {}, attempts = 0,
 };
-local link;
+local link, net;
 local function now() return os.clock(); end
 local function c1(n, text) return '\30' .. string.char(n) .. text .. '\30\01'; end
 local function tell(text) print(c1(GOLD_CODE, '[' .. NAME .. ']') .. ' ' .. c1(TEXT_CODE, text)); end
@@ -109,7 +110,7 @@ local function writeFile(name, text)
 end
 local function loadSettings()
     for k, v in (readFile('settings.txt') or ''):gmatch('(%a+)=([^\r\n]*)') do
-        if k == 'log' or k == 'joins' or k == 'share' then S.settings[k] = v == '1'; end
+        if k == 'log' or k == 'joins' or k == 'share' or k == 'menu' then S.settings[k] = v == '1'; end
         if k == 'ignore' then for name in v:gmatch('%w+') do S.ignore[name:lower()] = name; end end
     end
 end
@@ -120,8 +121,8 @@ local function ignoreNames()
     return names;
 end
 local function saveSettings()
-    writeFile('settings.txt', ('log=%s\njoins=%s\nshare=%s\nignore=%s\n'):format(S.settings.log and '1' or '0',
-        S.settings.joins and '1' or '0', S.settings.share and '1' or '0', table.concat(ignoreNames(), ',')));
+    writeFile('settings.txt', ('log=%s\njoins=%s\nshare=%s\nmenu=%s\nignore=%s\n'):format(S.settings.log and '1' or '0',
+        S.settings.joins and '1' or '0', S.settings.share and '1' or '0', S.settings.menu and '1' or '0', table.concat(ignoreNames(), ',')));
 end
 
 -- ---------------------------------------------------------------- the pearl
@@ -333,6 +334,28 @@ local function resetSlots()
     S.slots, S.group, S.name, S.readyAt, S.pending, S.attempts = {}, nil, nil, nil, nil, 0;
     S.downAt, S.warned = nil, nil;
 end
+-- The game's own Linkshell menu: hands the others' lines to altonalink.dll, which adds them to this world's list.
+local function gameMenu(t)
+    local id, rows = 0, {};
+    if S.settings.menu and S.active and S.group and S.group > 0 and link.state == 'on' then
+        id = S.group;
+        for _, raw in ipairs(link.roster) do
+            local name = type(raw) == 'table' and type(raw[1]) == 'string' and raw[1]:match('^%a+$');
+            if name and name ~= link.me then
+                for i = 2, 9 do
+                    local n = tonumber(raw[i]);
+                    if not n then break; end                -- hidden, or an older add-on: only the name
+                    name = name .. (',%d'):format(n);
+                end
+                rows[#rows + 1] = name;
+            end
+        end
+    end
+    rows = table.concat(rows, '\n');
+    if rows == S.menuRows and id == S.menuId and t < S.menuAt then return; end
+    S.menuRows, S.menuId, S.menuAt = rows, id, t + 2;
+    S.menuOn = net.menu(id, rows);
+end
 -- Forever's private add-on channel: runs a server command without a chat line
 local function request(action)
     note('asked the world (' .. action .. ')');
@@ -414,7 +437,8 @@ end);
 
 ashita.events.register('load', 'altonashell_load', function ()
     loadSettings();
-    local ok, net = pcall(function () return require('altona_net')(((addon.path .. '/altonalink.dll'):gsub('[\\/]+', '\\'))); end);
+    local ok;
+    ok, net = pcall(function () return require('altona_net')(((addon.path .. '/altonalink.dll'):gsub('[\\/]+', '\\'))); end);
     if not ok then return tell('altonalink.dll could not be loaded. Reinstall AltonaShell from the Mods page.'); end
     local key = (readFile('key.txt') or ''):match('^%x+');
     if not key or #key ~= 32 then
@@ -424,7 +448,7 @@ ashita.events.register('load', 'altonashell_load', function ()
     local url = (readFile('server.txt') or ''):match('^%s*(%S+)') or URL;
     link = require('altona_link')(net, url, key:lower(), on);
 end);
-ashita.events.register('unload', 'altonashell_unload', function () leave(); end);
+ashita.events.register('unload', 'altonashell_unload', function () leave(); if link then net.menu(0, ''); end end);
 
 ashita.events.register('d3d_present', 'altonashell_present', function ()
     if not link then return; end
@@ -472,6 +496,7 @@ ashita.events.register('d3d_present', 'altonashell_present', function ()
             end
         end
     end
+    gameMenu(t);
     if S.active then render(S.active); end
 end);
 
@@ -490,6 +515,9 @@ function COMMANDS.status()
     tell(('%s %s. Pearl: %s. Chat server: %s.'):format(NAME, addon.version,
         slot and 'Linkshell ' .. slot or S.home and 'waiting for this world, Linkshell ' .. S.home or 'not equipped',
         ({ on = 'connected', code = 'needs a join code', hello = 'connecting', retry = 'trying again', off = 'off', banned = 'banned' })[link.state] or link.state));
+    local calls, lists, more, odd = net.menuState();
+    tell(('Linkshell menu: %s. The game asked %d times, %d lists filled, %d players added last time, %d passed on as they were.'):format(
+        not S.settings.menu and 'off' or S.menuOn and 'ready' or S.menuRows ~= '' and 'not possible in this game version' or 'nobody to add', calls, lists, more, odd));
     for _, e in ipairs(S.events) do tell(('  %d s ago: %s'):format(t - e.at, e.text)); end
 end
 function COMMANDS.ignore(rest)
@@ -510,7 +538,7 @@ function COMMANDS.unignore(rest)
     tell(name .. ' is off your ignore list.');
 end
 for key, what in pairs({ log = 'Shell lines in your chat log: ', joins = 'Joins and leaves in your chat log: ',
-    share = 'Your job, level and zone on the member list: ' }) do
+    share = 'Your job, level and zone on the member list: ', menu = 'Everyone on the shell in the game\'s Linkshell menu: ' }) do
     COMMANDS[key] = function (rest)
         if rest == 'on' or rest == 'off' then S.settings[key] = rest == 'on'; else S.settings[key] = not S.settings[key]; end
         saveSettings();
@@ -531,6 +559,6 @@ ashita.events.register('command', 'altonashell_command', function (e)
     elseif COMMANDS[sub:lower()] then
         COMMANDS[sub:lower()](more);
     else
-        tell('Commands: /altona, join CODE, say TEXT, who, members, share on|off, pearl, ignore Name, unignore Name, log on|off, joins on|off, status');
+        tell('Commands: /altona, join CODE, say TEXT, who, members, menu on|off, share on|off, pearl, ignore Name, unignore Name, log on|off, joins on|off, status');
     end
 end);

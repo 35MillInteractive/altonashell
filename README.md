@@ -23,6 +23,7 @@ Updates come through **Mods → Check for mod updates**.
 | Command | What it does |
 |---|---|
 | `/altona` | Opens the window with the chat and the member list |
+| `/altona menu off` | Keeps everyone out of the game's own Linkshell menu. It lists the whole shell while you wear the pearl |
 | `/altona members` | Who is online, with job, race, rank and zone |
 | `/altona share off` | Hides your job, level, race, rank and zone. Others see only your name |
 | `/altona ignore Name` | Hides someone's lines. `/altona unignore Name` shows them again |
@@ -53,6 +54,6 @@ Close the game and server, then turn AltonaShell off in **Mods**. The pearl stay
 AltonaShell is adapted from **Stinkshell** of [XI: Forever Offline](https://github.com/Hurami89/xi-forever-offline) and is under the same license, [GPLv3](LICENSE). Thank you to the Forever team.
 
 - `addon` is the Ashita add-on, `server` gives out the pearl, `chat-server` is the chat server.
-- `source/altonalink.c` is the source of `altonalink.dll`, which makes the secure connection. Build it for 32-bit with Visual Studio: `cl /O2 /MT /GS /guard:cf /LD altonalink.c /link /DYNAMICBASE /NXCOMPAT winhttp.lib bcrypt.lib`
+- `source` holds the source of `altonalink.dll`: `altonalink.c` makes the secure connection, `altonamenu.c` adds the shell's players to the game's Linkshell menu. Build it for 32-bit with Visual Studio: `cl /O2 /MT /GS /guard:cf /LD altonalink.c altonamenu.c /link /DYNAMICBASE /NXCOMPAT winhttp.lib bcrypt.lib ws2_32.lib`
 
 Something odd? [Report it here](https://github.com/35MillInteractive/altonashell/issues).
