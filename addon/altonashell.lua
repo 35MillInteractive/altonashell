@@ -24,7 +24,7 @@ Changed: own pearl, own chat server with join codes, own connection instead of t
 ]]
 addon.name    = 'altonashell';
 addon.author  = '35Mill_, from Stinkshell by XI: Forever Offline';
-addon.version = '0.3.3';
+addon.version = '0.3.4';
 addon.desc    = 'The linkshell of the Kingdom of Altonis, across every world.';
 addon.link    = 'https://github.com/35MillInteractive/altonashell';
 

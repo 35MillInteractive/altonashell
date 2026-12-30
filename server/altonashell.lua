@@ -5,7 +5,7 @@
 -----------------------------------
 require('modules/module_utils')
 -----------------------------------
-local m = Module:new('altonashell')
+-- Command-only module, as in Forever's stinkshell.lua.
 
 local NAME       = 'AltonaShell'
 local WORLD_ID   = '[Altona]LS'
@@ -147,5 +147,3 @@ command.onTrigger = function(player, action)
 end
 
 xi.module.registerCommand('altonashell', command)
-
-return m
